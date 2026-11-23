@@ -1,0 +1,28 @@
+# Keeps action versions and npm dependencies up to date.
+# يحدّث إصدارات الـ actions والاعتماديات تلقائيًا.
+# Lesson / الدرس: docs/15-release-custom-actions.md
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - "/" # .github/workflows
+      - "/.github/actions/*" # composite & custom actions
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "ci"
+    groups:
+      actions-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch] # الـ major في PR مستقل
+
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "deps"
+    groups:
+      npm-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]

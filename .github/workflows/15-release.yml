@@ -1,0 +1,191 @@
+# ═══════════════════════════════════════════════════════════
+# 🏷️ 15 — Release · Docker · GHCR
+# Lesson / الدرس: docs/15-release-custom-actions.md · docs/15-release-custom-actions.ar.md
+# Concepts: docker:// step · container job · custom action · GHCR · job outputs · tags → Release
+# ───────────────────────────────────────────────────────────
+# Secrets (اختياري لـ Docker Hub): DOCKERHUB_USERNAME · DOCKERHUB_TOKEN
+#   ← إن لم تُضَف تُتخطى خطوات Docker Hub تلقائيًا
+# Secret (اختياري للإشعار)      : SLACK_WEBHOOK_URL
+#   ← إن لم يُضَف يُتخطى الإشعار تلقائيًا
+# ═══════════════════════════════════════════════════════════
+name: 15 · Release & Docker
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"] # دفع tag مثل v1.0.0 ينشئ Release
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # ── 1) خطوة داخل حاوية على runner عادي ──
+  github_env_job:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: node --version
+      - name: 🐧 أمر داخل حاوية Alpine
+        uses: docker://alpine:3
+        with:
+          args: echo "Hello from inside Alpine!"
+
+  # ── 2) الـ job كله داخل حاوية ──
+  docker_test_job:
+    runs-on: ubuntu-latest
+    container:
+      image: node:24
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          node --version
+          npm --version
+
+  # ── 2b) Action مخصص بـ JavaScript من هذا المستودع ──
+  custom_action_job:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7 # قبل أي action محلي
+      - id: hello
+        uses: ./.github/actions/hello-custom
+        with:
+          who-to-greet: Learn GitHub Actions by Practice
+      - run: echo "output → ${{ steps.hello.outputs.greeting }}"
+
+  # ── 3) بناء الصورة ورفعها ──
+  build_and_push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # مطلوبة للرفع إلى GHCR
+    env:
+      # لا يمكن استخدام secrets مباشرة في if، فنحوّلها إلى متغير بيئة
+      HAS_DOCKERHUB: ${{ secrets.DOCKERHUB_USERNAME != '' }}
+    outputs:
+      image_name: ${{ steps.meta.outputs.image_name }} # نمرّره للـ jobs التالية
+    steps:
+      - uses: actions/checkout@v7
+
+      # أسماء الصور يجب أن تكون بحروف صغيرة
+      - name: 🏷️ تعريف اسم الصورة
+        id: meta
+        run: echo "image_name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/test-action" >> "$GITHUB_OUTPUT"
+
+      - name: 🧱 Dockerfile مؤقت
+        run: |
+          printf '%s\n' \
+            'FROM nginx:alpine' \
+            'RUN echo "<h1>Learn GitHub Actions by Practice</h1>" > /usr/share/nginx/html/index.html' \
+            > Dockerfile.temp
+
+      - name: 🔑 Login → GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 📤 Build & push → GHCR
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile.temp
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image_name }}:latest
+            ${{ steps.meta.outputs.image_name }}:${{ github.sha }}
+
+      # Docker Hub اختياري: يُتخطى إن لم تُضَف الأسرار
+      - name: 🔑 Login → Docker Hub
+        if: env.HAS_DOCKERHUB == 'true'
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: 📤 Build & push → Docker Hub
+        if: env.HAS_DOCKERHUB == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile.temp
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/test-action:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/test-action:${{ github.sha }}
+
+  # ── 4) Smoke test: اسحب الصورة وشغّلها ──
+  test_image:
+    needs: build_and_push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      IMAGE: ${{ needs.build_and_push.outputs.image_name }}:${{ github.sha }}
+    steps:
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: ⬇️ Pull
+        run: docker pull "$IMAGE"
+
+      - name: ▶️ Run
+        run: docker run -d -p 8080:80 --name my-test-container "$IMAGE"
+
+      # إعادة محاولة بدل sleep ثابت (أكثر ثباتًا)
+      - name: 🩺 Test HTTP response
+        run: |
+          curl -f --retry 5 --retry-delay 1 --retry-connrefused http://localhost:8080 \
+            || (docker logs my-test-container && exit 1)
+
+      - name: 🧹 Cleanup
+        if: always()
+        run: docker rm -f my-test-container
+
+  # ── 5) Release: فقط عند دفع tag يبدأ بـ v ──
+  release:
+    needs: test_image
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # لإنشاء الـ Release
+    steps:
+      - uses: actions/checkout@v7
+      - name: 🏷️ إنشاء Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --generate-notes
+
+  # ── 6) إشعار عند الفشل (اختياري: يُتخطى بدون SLACK_WEBHOOK_URL) ──
+  notify_failure:
+    needs:
+      [
+        github_env_job,
+        docker_test_job,
+        custom_action_job,
+        build_and_push,
+        test_image,
+        release,
+      ]
+    if: failure()
+    runs-on: ubuntu-latest
+    env:
+      HAS_SLACK: ${{ secrets.SLACK_WEBHOOK_URL != '' }}
+    steps:
+      # للإنتاج: ثبّت هذا الـ action بـ SHA كامل (Dependabot يحدّثه)
+      - if: env.HAS_SLACK == 'true'
+        uses: slackapi/slack-github-action@v1.27.0
+        with:
+          payload: |
+            {
+              "text": "❌ Workflow *${{ github.workflow }}* failed on `${{ github.ref_name }}`\n<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View run>"
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_WEBHOOK_TYPE: INCOMING_WEBHOOK

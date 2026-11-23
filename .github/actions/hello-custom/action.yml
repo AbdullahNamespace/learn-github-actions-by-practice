@@ -1,0 +1,18 @@
+# Custom JavaScript action (no dependencies, no build step)
+# Lesson / الدرس: docs/15-release-custom-actions.md · docs/15-release-custom-actions.ar.md
+name: Hello custom
+description: A tiny JavaScript action that greets someone and returns the greeting
+
+inputs:
+  who-to-greet:
+    description: Who to greet
+    required: false
+    default: Hero
+
+outputs:
+  greeting:
+    description: The greeting text
+
+runs:
+  using: node24
+  main: index.js

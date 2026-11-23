@@ -16,9 +16,6 @@ and a lesson in `docs/NN-*.md` (Arabic: `docs/NN-*.ar.md`).
 
 ---
 
-> [!NOTE]
-> 🚧 **This project is a work in progress.** Some links in the tables below (lessons, workflow files, or actions) may not work yet or may show a 404, because those files haven't been written or pushed yet. They will start working as each stage is completed, and the [Progress](#-progress) checklist is ticked off stage by stage.
-
 ## 🧭 Learning Path
 
 Go in order — every stage builds on the previous one.
@@ -151,7 +148,7 @@ learn-github-actions-by-practice/
 **🏆 Production**
 
 - [x] **14** — OIDC: keyless cloud authentication (Google Cloud as the example)
-- [ ] **15** — Release & Docker
+- [x] **15** — Release & Docker
 
 ---
 
