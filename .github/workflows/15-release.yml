@@ -131,7 +131,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: 🔍 اطبع قيمة IMAGE
-        run: echo "IMAGE=[$IMAGE]"
+        run: echo "image_name=[${{ needs.build_and_push.outputs.image_name }}]"
 
       - name: ⬇️ Pull
         run: docker pull "$IMAGE"
