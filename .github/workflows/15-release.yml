@@ -181,7 +181,7 @@ jobs:
     steps:
       # للإنتاج: ثبّت هذا الـ action بـ SHA كامل (Dependabot يحدّثه)
       - if: env.HAS_SLACK == 'true'
-        uses: slackapi/slack-github-action@v1.27.0
+        uses: slackapi/slack-github-action@v4.1.0
         with:
           payload: |
             {
