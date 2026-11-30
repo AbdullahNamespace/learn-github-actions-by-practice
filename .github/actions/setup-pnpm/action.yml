@@ -22,7 +22,7 @@ runs:
   using: composite
   steps:
     # pnpm أولًا: الكاش في setup-node يحتاج pnpm مثبّتًا
-    - uses: pnpm/action-setup@v4
+    - uses: pnpm/action-setup@v6
 
     - uses: actions/setup-node@v7
       with:
