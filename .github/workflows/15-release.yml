@@ -122,16 +122,15 @@ jobs:
     permissions:
       contents: read
       packages: read
-    env:
-      IMAGE: ${{ needs.build_and_push.outputs.image_name }}:${{ github.sha }}
     steps:
+      - name: 🏷️ تعريف اسم الصورة
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/test-action:${{ github.sha }}" >> "$GITHUB_ENV"
+
       - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: 🔍 اطبع قيمة IMAGE
-        run: echo "image_name=[${{ needs.build_and_push.outputs.image_name }}]"
 
       - name: ⬇️ Pull
         run: docker pull "$IMAGE"
