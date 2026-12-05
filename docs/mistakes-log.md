@@ -276,3 +276,83 @@
 - **Takeaway:** Make `packageManager` the single source of truth for the pnpm version, and update the lockfile with it.
 
 ---
+### 4. Merged `release` into `main` before bumping the version and CHANGELOG (Git Flow)
+
+- **Date:** 2026-12-05
+- **Symptom:** No error message. After merging the Pull Request into `main`, I noticed `main` had the new features but `package.json` (version number) and `CHANGELOG.md` were not updated. Creating a tag in this state would produce an incomplete release.
+- **Cause:** I follow Git Flow, where the correct order is: prepare the release (version + CHANGELOG) inside the `release/*` branch first, then merge into `main`, then tag, then merge into `dev`. I merged into `main` before the preparation step.
+- **What I tried first:** Nothing. I compared the options first (table below), because the mistake was only in the order, not in the code.
+- **Fix:** I used **Option 1: finish the cycle from where it stopped**, because the `release` branch still existed and I hadn't merged anything into `dev` yet. So no shared history was affected and nothing needed to be rewritten:
+
+  ```bash
+  # 1) Go back to the release branch
+  git checkout release/X.Y.Z
+
+  # 2) Update the version and CHANGELOG, then commit
+  git add package.json CHANGELOG.md
+  git commit -m "chore(release): X.Y.Z"
+
+  # 3) Merge into main (via PR if main is protected)
+  git checkout main
+  git merge --no-ff release/X.Y.Z
+
+  # 4) Tag after the release files are complete
+  git tag -a vX.Y.Z -m "Release X.Y.Z"
+  git push origin main --tags
+
+  # 5) Sync dev so it doesn't drift from main
+  git checkout dev
+  git merge --no-ff release/X.Y.Z
+  git push origin dev
+
+  # 6) Delete the release branch when done
+  git branch -d release/X.Y.Z
+  ```
+
+- **Takeaway:** In Git Flow, never merge `release` into `main` before the release files are complete. If it happens and nothing has reached `dev`, finishing the cycle beats undoing it.
+
+#### Available solutions and when each fits
+
+| Option | How it works | Best when | Downsides |
+| --- | --- | --- | --- |
+| **1. Finish the cycle** (used) | Return to `release`, edit files, merge into `main` a second time, tag, then merge into `dev` | `release` still exists and nothing was merged into `dev` | History has two merges from `release` to `main` (a workaround, not "perfect") |
+| **2. Direct commit on `main`** | Edit release files on `main` directly, tag, then merge `main` into `dev` | Small project, `main` unprotected | Breaks the no-direct-commits-to-`main` rule |
+| **3. Hotfix-style branch from `main`** | New branch from `main` containing only the release bump, then a PR into `main` | `main` is protected and needs a PR, or the `release` branch was deleted | A few more steps |
+| **4. Revert, then re-merge in the right order** | Revert the wrong merge, prepare the release, merge again | Not recommended | Re-merging the same branch after a revert skips its changes, so you need a revert-of-revert and the history gets messy |
+| **5. Force push to reset `main`** | Forcefully move `main` back to before the merge | Only if nobody pulled the changes and CI deployed nothing | Dangerous: rewrites shared history |
+
+#### Conditions for Option 1 to work (check before applying)
+
+1. **CI/CD:** open the Actions tab and check whether a pipeline started after the first merge. If it is still running, cancel it immediately.
+2. **No earlier tag** on the first merge, otherwise delete it.
+3. **`main` protection:** if protected, the second merge needs a PR.
+4. **Merge strategy:** if the first merge was a squash, the second merge may produce conflicts or duplicate commits.
+5. **`dev` unchanged:** this is the condition that made Option 1 the right choice for me.
+
+#### If CI already deployed the incomplete version
+
+Option 1 only fixes Git history. A deployment changes things outside Git, so it needs its own action:
+
+| Deployment type | Action |
+| --- | --- |
+| npm package | `npm deprecate` the bad version, then publish a new, higher version (the same number can't be republished) |
+| PyPI package | Yank the bad version and upload a new one (the same number can't be re-uploaded even after deletion) |
+| Docker image | The tag can be overwritten, but anyone who already pulled keeps the old image, so prefer a new version |
+| Web app or server | If it works correctly, finish the cycle and redeploy; if it has a defect, roll back first |
+
+**Rule:** never "fix" a published version under the same number; bump the version.
+
+#### How to prevent it next time
+
+1. **Trigger deploys from tags, not from merges to `main`:**
+   ```yaml
+   on:
+     push:
+       tags:
+         - 'v*'
+   ```
+2. **Branch protection on `main`:** block direct merges and require a PR from `release/*` only.
+3. **A CI check** that the version in the file matches the tag, failing if it doesn't.
+4. **Automate releases** with `release-please`, `semantic-release`, or `standard-version`.
+
+---
